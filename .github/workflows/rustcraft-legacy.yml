@@ -44,6 +44,35 @@ jobs:
               else: raise AssertionError('Corruption was not rejected')
           PY
 
+      - name: Test local asset staging and reject traversal
+        run: |
+          python - <<'PY'
+          import sys,tempfile,pathlib,zipfile,hashlib,json
+          sys.path.insert(0,'tools/rustcraft')
+          from legacy_assets import stage,CUBES
+          with tempfile.TemporaryDirectory() as t:
+              root=pathlib.Path(t); ver=root/'versions'/'1.8.1';ver.mkdir(parents=True)
+              jar=ver/'1.8.1.jar'
+              def make(bad=False):
+                  with zipfile.ZipFile(jar,'w') as z:
+                      paths={'assets/minecraft/models/block/stone.json'}
+                      for info in CUBES.values():
+                          paths.add('assets/minecraft/blockstates/'+info['blockstate']+'.json')
+                          for k,v in info.items():
+                              if k!='blockstate': paths.add('assets/minecraft/textures/blocks/'+v+'.png')
+                      for p in paths: z.writestr(p,b'fixture')
+                      if bad:z.writestr('assets/minecraft/models/../../escape','bad')
+                  (ver/'1.8.1.json').write_text(json.dumps({'id':'1.8.1','downloads':{'client':{'sha1':hashlib.sha1(jar.read_bytes()).hexdigest()}}}))
+              make()
+              result=stage(root,root/'staged')
+              assert len(result['cube_materials'])==4
+              assert (root/'staged'/'rustcraft-legacy-assets.json').is_file()
+              make(True)
+              try:stage(root,root/'unsafe')
+              except ValueError:pass
+              else:raise AssertionError('Traversal not rejected')
+              assert not (root/'unsafe').exists()
+          PY
   integration:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
