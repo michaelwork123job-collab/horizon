@@ -83,6 +83,7 @@ pub mod menu_blur;
 pub mod menu_style;
 pub mod mesher;
 pub mod legacy_181_mesh;
+pub mod legacy_181_column;
 pub mod minimap;
 pub mod mipmap;
 pub mod mod_animations;
