@@ -1,0 +1,98 @@
+name: Horizon portable offline Windows
+on:
+  push:
+    branches: [teste-portatil-windows]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  portable:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 28dd8299b5bfb6fee5340fd33fc538d38bca3919
+          path: original
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          github-token: ${{ github.token }}
+          run-id: 49061896430
+          name: Horizon-Teste-Local-Windows-x64
+          path: package/bin
+      - name: Build graphical startup executable
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+          & $csc /nologo /target:winexe /platform:x64 /optimize+ /out:package\JOGAR-HORIZON-OFFLINE.exe /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.IO.Compression.dll /reference:System.IO.Compression.FileSystem.dll tools\portable-test\OfflineApp.cs
+          if ($LASTEXITCODE -ne 0) { throw 'GUI compile failed' }
+          python original/tools/check_pe_arch.py x64 package/JOGAR-HORIZON-OFFLINE.exe
+          if ($LASTEXITCODE -ne 0) { throw 'Incorrect executable architecture' }
+          foreach ($name in @('horizon-client.exe','horizon-launcher.exe','horizon-prepare.exe','xtask.exe','horizon-wasm-std.wasm')) {
+            if (!(Test-Path "package/bin/$name")) { throw "Missing $name" }
+          }
+      - name: Include exact clean source and Git metadata
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          git -C original remote remove origin
+          if ($LASTEXITCODE -ne 0) { throw 'Remove remote failed' }
+          $config = git -C original config --local --list
+          if ($config -match '(extraheader|credential|authorization|password)') { throw 'Unexpected credentials configuration' }
+          $status = git -C original status --porcelain --untracked-files=no
+          if ($LASTEXITCODE -ne 0 -or $status) { throw 'Source is not clean' }
+          if ((git -C original rev-parse HEAD) -ne '28dd8299b5bfb6fee5340fd33fc538d38bca3919') { throw 'Wrong source' }
+          python -c "import pathlib,zipfile; root=pathlib.Path('original'); z=zipfile.ZipFile('package/source.zip','w',zipfile.ZIP_DEFLATED,compresslevel=3); [z.write(p,p.relative_to(root).as_posix()) for p in root.rglob('*') if p.is_file()]; z.close(); z=zipfile.ZipFile('package/source.zip'); assert '.git/HEAD' in z.namelist() and 'research-lock.json' in z.namelist()"
+          if ($LASTEXITCODE -ne 0) { throw 'Source archive failed' }
+      - name: Include portable prerequisites
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $gitExe = (Get-Command git.exe).Source
+          $gitRoot = Split-Path (Split-Path $gitExe -Parent) -Parent
+          if (!(Test-Path (Join-Path $gitRoot 'cmd/git.exe'))) { throw "Unsupported runner Git layout: $gitRoot" }
+          robocopy $gitRoot package/git /E /R:1 /W:1 /NFL /NDL /NJH /NJS /NP
+          if ($LASTEXITCODE -ge 8) { throw 'Git copy failed' }
+          robocopy $env:JAVA_HOME package/jdk /E /R:1 /W:1 /NFL /NDL /NJH /NJS /NP
+          if ($LASTEXITCODE -ge 8) { throw 'JDK copy failed' }
+          if (!(Test-Path 'package/jdk/bin/javac.exe')) { throw 'Missing JDK compiler' }
+          @'
+          Abra JOGAR-HORIZON-OFFLINE.exe em uma VM desconectada da rede.
+          Selecione a pasta dos recursos da sua copia original de Minecraft 26.3 e o server.jar original se necessario.
+          Git e Java 25 estao incluidos; nao e necessario instala-los.
+          O modo e apenas single-player de desenvolvimento, sem credenciais. Nao e um sandbox.
+          O codigo fonte exato do Horizon esta em source.zip.
+          Git for Windows: https://github.com/git-for-windows/git
+          Eclipse Temurin 25: https://github.com/adoptium/temurin25-binaries
+          '@ | Set-Content -Encoding UTF8 package/LEIA-ME.txt
+          $global:LASTEXITCODE = 0
+      - name: Verify bundled prerequisites
+        shell: pwsh
+        run: |
+          & package/git/cmd/git.exe --version
+          if ($LASTEXITCODE -ne 0) { throw 'Git failed' }
+          & package/jdk/bin/javac.exe -version
+          if ($LASTEXITCODE -ne 0) { throw 'Java failed' }
+          python -c "import json,subprocess; a=json.loads(subprocess.check_output(['package/bin/horizon-client.exe','--launch-api'])); assert any(o['name']=='--developer-single-player' for o in a['options'])"
+          if ($LASTEXITCODE -ne 0) { throw 'Offline capability failed' }
+      - name: Package checksum
+        shell: pwsh
+        run: |
+          python -c "import pathlib,hashlib; r=pathlib.Path('package'); f=r/'SHA256SUMS.txt'; f.write_text(''.join(hashlib.file_digest(p.open('rb'),'sha256').hexdigest()+'  '+p.relative_to(r).as_posix()+'\n' for p in sorted(r.rglob('*')) if p.is_file() and p!=f),encoding='utf-8')"
+          if ($LASTEXITCODE -ne 0) { throw 'Checksum failed' }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: Horizon-Portatil-Sem-Login-Windows-x64
+          path: package/
+          if-no-files-found: error
+          retention-days: 14
