@@ -13,7 +13,12 @@ static class OfflineApp {
   [STAThread] static void Main() {
     Application.EnableVisualStyles();
     Application.SetCompatibleTextRenderingDefault(false);
-    Application.Run(new OfflineWindow());
+    bool first;
+    using(var mutex = new System.Threading.Mutex(true, @"Local\HorizonPortableOfflineTest", out first)) {
+      if (!first) { MessageBox.Show("O launcher de teste ja esta aberto."); return; }
+      try { Application.Run(new OfflineWindow()); }
+      finally { mutex.ReleaseMutex(); }
+    }
   }
 }
 class OfflineWindow : Form {
@@ -109,8 +114,15 @@ class OfflineWindow : Form {
     if(lines.Length==0)throw new Exception("Exportadores ausentes.");
     string compiled=lines[lines.Length-1].Trim();
     string exporters=Path.Combine(checkout,"exporters");Directory.CreateDirectory(exporters);
-    CopyTree(Path.Combine(compiled,"server"),Path.Combine(exporters,"server"));CopyTree(Path.Combine(compiled,"client"),Path.Combine(exporters,"client"));
-    File.Copy(Need(Path.Combine(compiled,"manifest.json")),Path.Combine(exporters,"manifest.json"),true);
+    // The preparer returns the already installed exporter directory on subsequent runs.
+    // Never copy files onto themselves: Windows rejects this as a sharing violation.
+    if (!String.Equals(Path.GetFullPath(compiled).TrimEnd('\\','/'), Path.GetFullPath(exporters).TrimEnd('\\','/'), StringComparison.OrdinalIgnoreCase)) {
+      CopyTree(Path.Combine(compiled,"server"),Path.Combine(exporters,"server"));
+      CopyTree(Path.Combine(compiled,"client"),Path.Combine(exporters,"client"));
+      File.Copy(Need(Path.Combine(compiled,"manifest.json")),Path.Combine(exporters,"manifest.json"),true);
+    } else {
+      Write("Exportadores existentes validados; nenhuma copia necessaria.");
+    }
     Write("Registrando a compilação local com o launcher...");
     string json=Run(launcher,checkout,env,"--json","developer-install",checkout,"--program",client,"--trust-unsigned");
     Match match=Regex.Match(json,"\"version\"\\s*:\\s*\"(developer-[0-9a-f]{64})\"");
