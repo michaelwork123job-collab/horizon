@@ -1,0 +1,19 @@
+name: Terra Real regional - mod only
+on:
+  push:
+    branches: ['mod/terra-real-regional-v01']
+permissions:
+  contents: read
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m pip install Pillow
+      - run: python3 build.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Terra-Real-RustCraft-hmod
+          path: out/
+          if-no-files-found: error
