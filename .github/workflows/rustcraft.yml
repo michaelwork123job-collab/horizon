@@ -1,0 +1,87 @@
+name: RustCraft Windows x64
+on:
+  push:
+    branches: [rustcraft]
+    paths:
+      - 'tools/rustcraft/**'
+      - '.github/workflows/rustcraft.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  launcher:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 28dd8299b5bfb6fee5340fd33fc538d38bca3919
+          path: original
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          github-token: ${{ github.token }}
+          run-id: 49061896430
+          name: client-local
+          path: package/bin
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          github-token: ${{ github.token }}
+          run-id: 49061896430
+          name: wasm-local
+          path: package/bin
+      - name: Compile launcher and test
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+          & $csc /nologo /target:winexe /platform:x64 /optimize+ /out:package\RustCraft.exe /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.IO.Compression.dll /reference:System.IO.Compression.FileSystem.dll /reference:System.Web.Extensions.dll tools\rustcraft\RustCraft.cs
+          if ($LASTEXITCODE -ne 0) { throw 'Launcher compilation failed' }
+          $p = Start-Process -FilePath (Resolve-Path package/RustCraft.exe) -ArgumentList '--self-test' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Launcher self-test failed: $($p.ExitCode)" }
+          $client = (Resolve-Path package/bin/horizon-client.exe).Path
+          $p = Start-Process -FilePath (Resolve-Path package/RustCraft.exe) -ArgumentList "--check-engine `"$client`"" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Engine API test failed: $($p.ExitCode)" }
+          python original/tools/check_pe_arch.py x64 package/RustCraft.exe
+          if ($LASTEXITCODE -ne 0) { throw 'Executable architecture failed' }
+          New-Item -ItemType Directory -Force upgrade | Out-Null
+          Copy-Item package/RustCraft.exe,tools/rustcraft/README.md,LICENSE upgrade/
+          Copy-Item -Recurse LICENSES upgrade/
+          Copy-Item tools/rustcraft/RustCraft.cs upgrade/
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: RustCraft-Atualizacao-Leve-Windows-x64
+          path: upgrade/
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Assemble independent package (no original launcher or Git)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Remove-Item package/bin/xtask.exe -Force
+          if (Test-Path package/bin/horizon-launcher.exe) { throw 'Original launcher is not allowed' }
+          $zip = Join-Path (Resolve-Path package) 'source.zip'
+          git -C original archive --format=zip --output="$zip" HEAD
+          if ($LASTEXITCODE -ne 0) { throw 'Source archive failed' }
+          robocopy $env:JAVA_HOME package/jdk /E /R:1 /W:1 /NFL /NDL /NJH /NJS /NP
+          if ($LASTEXITCODE -ge 8) { throw 'JDK copy failed' }
+          if (!(Test-Path 'package/jdk/bin/javac.exe')) { throw 'Missing JDK' }
+          Copy-Item tools/rustcraft/README.md,tools/rustcraft/RustCraft.cs,LICENSE package/
+          Copy-Item -Recurse LICENSES package/
+          '28dd8299b5bfb6fee5340fd33fc538d38bca3919' | Set-Content package/ENGINE-COMMIT.txt
+          python -c "import pathlib,hashlib; r=pathlib.Path('package'); f=r/'SHA256SUMS.txt'; f.write_text(''.join(hashlib.file_digest(p.open('rb'),'sha256').hexdigest()+'  '+p.relative_to(r).as_posix()+'\n' for p in sorted(r.rglob('*')) if p.is_file() and p!=f),encoding='utf-8')"
+          if ($LASTEXITCODE -ne 0) { throw 'Checksums failed' }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: RustCraft-Completo-Windows-x64
+          path: package/
+          if-no-files-found: error
+          retention-days: 14
