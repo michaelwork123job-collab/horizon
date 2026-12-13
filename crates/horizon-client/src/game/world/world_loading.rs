@@ -1285,6 +1285,18 @@ pub(super) fn make_streaming(
             pack.context_with(biomes.clone()),
             res.threads(),
         )
+    } else if options.legacy_flat_preview && dim == Dim::Overworld {
+        let inner = Arc::new(TestTerrain::new_classic_flat(pack.assets.registry, res.biomes())?);
+        Streaming::new(
+            Arc::new(Persistent {
+                inner,
+                save: save.clone(),
+                registry: pack.assets.clone(),
+                biomes: biomes.clone(),
+            }),
+            pack.context_with(biomes.clone()),
+            res.threads(),
+        )
     } else if let Some(inner) = debug {
         Streaming::new(
             Arc::new(Persistent {
