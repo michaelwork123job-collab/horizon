@@ -36,7 +36,7 @@ foreach ($name in @('versions','libraries','assets')) {
 if (-not (Test-Path -LiteralPath (Join-Path $JavaHome 'bin\java.exe') -PathType Leaf)) { throw 'Java executable missing.' }
 $root = Join-Path ([System.IO.Path]::GetTempPath()) ('HorizonLocalTest-' + [guid]::NewGuid().ToString('N'))
 $null = New-Item -ItemType Directory -Path $root
-$envKeys = @('HORIZON_LAUNCHER_HOME','HORIZON_HOME','HORIZON_LAUNCHER_DEVELOPER_OFFLINE','HORIZON_SESSION_FILE','HORIZON_ACCOUNT_SESSIONS','HORIZON_LAUNCHER_EXE','JAVA_HOME')
+$envKeys = @('HORIZON_LAUNCHER_HOME','HORIZON_HOME','HORIZON_LAUNCHER_DEVELOPER_OFFLINE','HORIZON_SESSION_FILE','HORIZON_ACCOUNT_SESSIONS','HORIZON_LAUNCHER_EXE','JAVA_HOME','HORIZON_LOCAL_PACKAGER','HORIZON_LAUNCHER_NO_SELF_UPDATE','HORIZON_TELEMETRY_URL')
 $old = @{}
 foreach ($key in $envKeys) { $old[$key] = [Environment]::GetEnvironmentVariable($key,'Process') }
 try {
@@ -44,11 +44,25 @@ try {
     $env:HORIZON_HOME = Join-Path $root 'game'
     $env:HORIZON_LAUNCHER_DEVELOPER_OFFLINE = '1'
     $env:JAVA_HOME = $JavaHome
+    $env:HORIZON_LOCAL_PACKAGER = ExistingPath (Join-Path (Split-Path -Parent $Client) 'xtask.exe') Leaf
+    $env:HORIZON_LAUNCHER_NO_SELF_UPDATE = '1'
+    $env:HORIZON_TELEMETRY_URL = 'off'
     foreach ($key in @('HORIZON_SESSION_FILE','HORIZON_ACCOUNT_SESSIONS','HORIZON_LAUNCHER_EXE')) {
         [Environment]::SetEnvironmentVariable($key,$null,'Process')
     }
     Write-Host "Separate test data: $root"
     Write-Host 'No account sign-in. Keep the VM disconnected from the network.'
+    # Compile the original Java exporters locally from the user's verified resources.
+    $localPreparer = ExistingPath (Join-Path (Split-Path -Parent $Client) 'horizon-prepare.exe') Leaf
+    InvokeChecked $localPreparer @('--root',$Checkout,'--prepare','--minecraft-dir',$MinecraftDir,'--server-jar',$ServerJar)
+    $bundleOutput = & $localPreparer compile-exporters --root $Checkout
+    if ($LASTEXITCODE -ne 0) { throw 'Exporter compilation failed.' }
+    $bundle = ExistingPath ([string]($bundleOutput | Select-Object -Last 1)) Container
+    $exporters = Join-Path $Checkout 'exporters'
+    $null = New-Item -ItemType Directory -Force -Path $exporters
+    foreach ($name in @('server','client','manifest.json')) {
+        Copy-Item -LiteralPath (Join-Path $bundle $name) -Destination $exporters -Recurse -Force
+    }
     $json = & $Launcher --json developer-install $Checkout --program $Client --trust-unsigned
     if ($LASTEXITCODE -ne 0) { throw 'Developer installation failed. Build the companion programs and exporters first.' }
     $record = ($json -join "`n") | ConvertFrom-Json
