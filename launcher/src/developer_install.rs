@@ -146,9 +146,23 @@ pub fn install(checkout: &Path, program: &Path, trusted: bool) -> Result<String,
         .tempdir_in(&root)
         .map_err(|e| e.to_string())?;
     let package = staging.path().join("package");
-    let status = Command::new("cargo")
+    // An explicitly trusted developer build may ship its own precompiled packager.
+    // It is covered by the same trust consent as the game and checkout.
+    let mut packager = if let Some(path) = std::env::var_os("HORIZON_LOCAL_PACKAGER") {
+        let path = std::path::PathBuf::from(path);
+        if !path.is_absolute() || !path.is_file() {
+            return Err("HORIZON_LOCAL_PACKAGER must name an existing absolute executable path.".into());
+        }
+        let mut command = Command::new(path);
+        command.arg("package");
+        command
+    } else {
+        let mut command = Command::new("cargo");
+        command.args(["run", "--locked", "-p", "xtask", "--", "package"]);
+        command
+    };
+    let status = packager
         .current_dir(&checkout)
-        .args(["run", "--locked", "-p", "xtask", "--", "package"])
         .arg(&program)
         .arg(&package)
         .status()
