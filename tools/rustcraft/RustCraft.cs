@@ -20,6 +20,7 @@ static class RustCraft {
     internal static string Data=Path.Combine(Local,"RustCraft");
     [STAThread] static int Main(string[] args) {
         if(args.Length==1 && args[0]=="--self-test")return SelfTest();
+        if(args.Length==2 && args[0]=="--check-engine"){try{var a=Runner.Api(Path.GetFullPath(args[1]),Path.GetTempPath());return a["minecraft"].ToString()=="26.3" && Runner.Has(a,"--developer-single-player") ? 0:9;}catch{return 10;}}
         Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);
         bool first;using(var m=new Mutex(true,@"Local\RustCraftOffline",out first)){
             if(!first){MessageBox.Show("RustCraft ja esta aberto.");return 1;}
@@ -52,7 +53,7 @@ class Mod {
             foreach(var e in z.Entries){
                 string n=e.FullName.TrimEnd('/');
                 if(n.Length==0||n.StartsWith("/")||n.Contains("\\")||n.Contains(":")||n.Split('/').Any(x=>x==".."||x=="."||x=="")||!names.Add(n))throw new InvalidDataException("Caminho inseguro ou duplicado no pacote.");
-                if(((e.ExternalAttributes>>16)&0xf000)==0xa000)throw new InvalidDataException("Links simbolicos nao sao aceitos.");
+                var attr=typeof(ZipArchiveEntry).GetProperty("ExternalAttributes"); if(attr!=null && (((int)attr.GetValue(e,null)>>16)&0xf000)==0xa000)throw new InvalidDataException("Links simbolicos nao sao aceitos.");
                 total+=e.Length;if(total>1073741824L||z.Entries.Count>50000)throw new InvalidDataException("Pacote excede o limite local.");
                 if(Regex.IsMatch(n,@"\.(exe|dll|bat|cmd|ps1|com|scr|so|dylib|msi)$",RegexOptions.IgnoreCase))throw new InvalidDataException("Executavel externo nao permitido.");
             }
@@ -94,7 +95,7 @@ class Runner {
     }
     public static Dictionary<string,object> Api(string exe,string home){return new JavaScriptSerializer().Deserialize<Dictionary<string,object>>(Exec(exe,Path.GetDirectoryName(exe),home,"",null,"--launch-api"));}
     public static bool Has(Dictionary<string,object> api,string flag){
-        var opts=(System.Collections.ArrayList)api["options"];return opts.Cast<Dictionary<string,object>>().Any(x=>x["name"].ToString()==flag);
+        var opts=(System.Collections.IEnumerable)api["options"];return opts.Cast<Dictionary<string,object>>().Any(x=>x["name"].ToString()==flag);
     }
 }
 class MainWindow:Form{
@@ -159,7 +160,7 @@ class MainWindow:Form{
     }
     void Launch(string v,string home,string bin,string mc,string sj,string java){
         Directory.CreateDirectory(home);string exe=Path.Combine(bin,"horizon-client.exe"), prep=Path.Combine(bin,"horizon-prepare.exe");
-        var api=Runner.Api(exe,home);if(!api.ContainsKey("minecraft")||api["minecraft"].ToString()!=v)throw new Exception("Motor pertence a outra versao: "+api["minecraft"]);
+        var api=Runner.Api(exe,home);if(!api.ContainsKey("minecraft"))throw new Exception("Motor nao informa a versao."); if(api["minecraft"].ToString()!=v)throw new Exception("Motor pertence a outra versao: "+api["minecraft"]);
         foreach(string flag in new[]{"--developer-single-player","--resources","--game-dir","--home"})if(!Runner.Has(api,flag))throw new Exception("Motor nao oferece API offline requerida: "+flag);
         string root=bin,resources=Path.Combine(bin,".local","horizon-client",v);
         if(!File.Exists(Path.Combine(root,"research-lock.json"))){
