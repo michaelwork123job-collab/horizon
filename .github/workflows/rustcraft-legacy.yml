@@ -43,3 +43,26 @@ jobs:
               except ValueError: pass
               else: raise AssertionError('Corruption was not rejected')
           PY
+
+  integration:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      CARGO_BUILD_JOBS: "2"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - id: rust
+        run: echo "version=$(cat tools/ci/rust-version)" >> "$GITHUB_OUTPUT"
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec
+        with:
+          toolchain: ${{ steps.rust.outputs.version }}
+      - name: Install system build prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libasound2-dev libudev-dev libxkbcommon-dev libwayland-dev libx11-dev libxi-dev libxrandr-dev libxcursor-dev libxinerama-dev libvulkan-dev clang
+      - name: Test legacy NBT bridge in Horizon world crate
+        run: cargo test --locked -p horizon-world --lib legacy_181
+      - name: Test legacy vertex adapter in actual renderer
+        run: cargo test --locked -p horizon-client-render --lib legacy_181_mesh
