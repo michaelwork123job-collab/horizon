@@ -1,0 +1,45 @@
+name: RustCraft Legacy 1.8.1 components
+on:
+  push:
+    branches: [rustcraft-legacy-1.8.1]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  legacy-codec:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec
+        with:
+          toolchain: stable
+      - name: Test native legacy section codec
+        run: |
+          rustc --edition=2024 --test crates/horizon-world/src/legacy_181.rs -o legacy-tests
+          ./legacy-tests
+      - name: Test resource inventory without proprietary files
+        run: |
+          python - <<'PY'
+          import sys, tempfile, pathlib, zipfile, hashlib, json
+          sys.path.insert(0, 'tools/rustcraft')
+          from legacy_inventory import inventory
+          with tempfile.TemporaryDirectory() as temp:
+              root=pathlib.Path(temp)
+              ver=root/'versions'/'1.8.1'
+              ver.mkdir(parents=True)
+              jar=ver/'1.8.1.jar'
+              with zipfile.ZipFile(jar,'w') as z:
+                  z.writestr('assets/minecraft/blockstates/stone.json','{}')
+                  z.writestr('assets/minecraft/models/block/stone.json','{}')
+                  z.writestr('assets/minecraft/textures/blocks/stone.png',b'test')
+              (ver/'1.8.1.json').write_text(json.dumps({'id':'1.8.1','downloads':{'client':{'sha1':hashlib.sha1(jar.read_bytes()).hexdigest(),'size':jar.stat().st_size}}}))
+              result=inventory(root)
+              assert result['counts']['blockstates']==1
+              assert result['status']=='inventory_only_not_playable'
+              with jar.open('ab') as f: f.write(b'corruption')
+              try: inventory(root)
+              except ValueError: pass
+              else: raise AssertionError('Corruption was not rejected')
+          PY
