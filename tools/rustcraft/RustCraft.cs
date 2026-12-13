@@ -11,6 +11,7 @@ using System.Threading.Tasks;
 using System.Windows.Forms;
 using System.Collections.Generic;
 using System.Web.Script.Serialization;
+using System.Security.Cryptography;
 
 static class RustCraft {
     internal const string Rev="28dd8299b5bfb6fee5340fd33fc538d38bca3919";
@@ -18,8 +19,22 @@ static class RustCraft {
     internal static string Old=Path.Combine(Local,"HorizonOfflineTest",Rev);
     internal static string Base=AppDomain.CurrentDomain.BaseDirectory;
     internal static string Data=Path.Combine(Local,"RustCraft");
+    internal const string ServerSha="33680f5f2ac32864d6d7cf5e56a705fdb3e05f4c";
+    internal static bool ValidServer(string f){
+        try{if(!File.Exists(f))return false;using(var h=SHA1.Create())using(var s=File.OpenRead(f))return BitConverter.ToString(h.ComputeHash(s)).Replace("-","").Equals(ServerSha,StringComparison.OrdinalIgnoreCase);}catch{return false;}
+    }
+    internal static string FindServer(string chosen,string mc){
+        string target=Path.Combine(Data,"jars","26.3","server.jar");
+        if(ValidServer(target))return target;
+        var candidates=new List<string>{chosen,Path.Combine(Base,"server.jar"),Path.Combine(Base,"server (1).jar"),Path.Combine(mc,"versions","26.3","server.jar"),Path.Combine(mc,"server.jar")};
+        string downloads=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),"Downloads");
+        try{if(Directory.Exists(downloads))candidates.AddRange(Directory.GetFiles(downloads,"server*.jar",SearchOption.TopDirectoryOnly));}catch{}
+        foreach(var f in candidates){if(String.IsNullOrWhiteSpace(f)||!ValidServer(f))continue;Directory.CreateDirectory(Path.GetDirectoryName(target));string tmp=target+".partial";File.Copy(f,tmp,true);if(!ValidServer(tmp)){File.Delete(tmp);continue;}if(File.Exists(target))File.Replace(tmp,target,null);else File.Move(tmp,target);return target;}
+        return "";
+    }
     [STAThread] static int Main(string[] args) {
         if(args.Length==1 && args[0]=="--self-test")return SelfTest();
+        if(args.Length==1 && args[0]=="--layout-test"){Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);using(var w=new MainWindow())return w.TestLayout();}
         if(args.Length==2 && args[0]=="--check-engine"){try{var a=Runner.Api(Path.GetFullPath(args[1]),Path.GetTempPath());return a["minecraft"].ToString()=="26.3" && Runner.Has(a,"--developer-single-player") ? 0:9;}catch{return 10;}}
         Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);
         bool first;using(var m=new Mutex(true,@"Local\RustCraftOffline",out first)){
@@ -106,29 +121,66 @@ class MainWindow:Form{
     string Cfg{get{return Path.Combine(Home,"horizon-mods.txt");}}
     string ModDir{get{return Path.Combine(Home,"horizon-mods");}}
     string Profile{get{return Path.Combine(RustCraft.Data,"profiles",Version+".txt");}}
+    Label heroTitle=new Label(), heroInfo=new Label(), serverState=new Label();
+    TableLayoutPanel settingsGrid;
+    int previousVersion=-1;
     public MainWindow(){
-        Text="RustCraft | Launcher independente";ClientSize=new Size(920,635);MinimumSize=new Size(850,620);StartPosition=FormStartPosition.CenterScreen;BackColor=bg;ForeColor=Color.White;Font=new Font("Segoe UI",10);
+        Text="RustCraft  |  Launcher";ClientSize=new Size(1050,700);MinimumSize=new Size(780,600);StartPosition=FormStartPosition.CenterScreen;BackColor=bg;ForeColor=Color.White;Font=new Font("Segoe UI",10);AutoScaleMode=AutoScaleMode.Dpi;
         Directory.CreateDirectory(RustCraft.Data);logfile=Path.Combine(RustCraft.Data,"launcher.log");
-        Controls.Add(new Label{Text="RUSTCRAFT",Font=new Font("Segoe UI",29,FontStyle.Bold),ForeColor=Color.FromArgb(110,220,163),Bounds=new Rectangle(22,12,400,57)});
-        Controls.Add(new Label{Text="Motor Horizon • desenvolvimento local • sem conta",ForeColor=Color.Silver,Bounds=new Rectangle(25,71,650,25)});
-        version.DropDownStyle=ComboBoxStyle.DropDownList;version.Items.AddRange(new object[]{"26.3  |  Atual","1.8.1  |  Classico (requer motor portado)"});version.SetBounds(25,105,465,32);Controls.Add(version);
-        status.SetBounds(505,108,390,28);Controls.Add(status);
-        tabs.SetBounds(22,150,876,405);tabs.Anchor=AnchorStyles.Top|AnchorStyles.Bottom|AnchorStyles.Left|AnchorStyles.Right;Controls.Add(tabs);
-        var home=Page("Jogar");
-        Field(home,"Pasta do motor nativo (horizon-client.exe)",engine,15,false);
-        Field(home,"Pasta Minecraft original (arquivos locais)",minecraft,91,false);
-        Field(home,"Server.jar original da versao (apenas preparacao)",server,167,true);
-        Field(home,"JDK para preparar recursos (se necessario)",java,243,false);
-        var mp=Page("Mods locais");mods.View=View.Details;mods.FullRowSelect=true;mods.MultiSelect=false;mods.HideSelection=false;mods.SetBounds(12,12,835,275);mods.Anchor=AnchorStyles.Top|AnchorStyles.Bottom|AnchorStyles.Left|AnchorStyles.Right;mods.Columns.Add("Mod",270);mods.Columns.Add("Versao",110);mods.Columns.Add("Tipo",150);mods.Columns.Add("Estado",220);mp.Controls.Add(mods);
-        Btn(mp,"Importar .hmod",12,300,145,()=>InstallMod());Btn(mp,"Ativar / desativar",165,300,155,()=>ToggleMod());Btn(mp,"Remover",328,300,100,()=>RemoveMod());Btn(mp,"Abrir pasta",436,300,125,()=>OpenDir(ModDir));Btn(mp,"Atualizar",569,300,110,()=>RefreshMods());
-        var files=Page("Mundos e packs");files.Controls.Add(new Label{Text="Arquivos independentes por versao. Nunca abra um mundo novo em uma versao antiga sem backup.",Bounds=new Rectangle(15,15,810,55)});Btn(files,"Mundos salvos",15,82,180,()=>OpenDir(Path.Combine(Home,"saves")));Btn(files,"Texturas",205,82,160,()=>OpenDir(Path.Combine(Home,"resourcepacks")));Btn(files,"Shaders",375,82,160,()=>OpenDir(Path.Combine(Home,"shaderpacks")));Btn(files,"Pasta do jogo",545,82,160,()=>OpenDir(Home));Btn(files,"Criar backup dos mundos",15,135,260,()=>Backup());Btn(files,"Importar textura ZIP",285,135,200,()=>Pack("resourcepacks","ZIP|*.zip"));Btn(files,"Importar shader",495,135,190,()=>Pack("shaderpacks","Shader|*.hshader;*.zip"));
-        var diag=Page("Diagnostico");log.Multiline=true;log.ReadOnly=true;log.ScrollBars=ScrollBars.Both;log.WordWrap=false;log.BackColor=bg;log.ForeColor=Color.Gainsboro;log.Font=new Font("Consolas",9);log.Dock=DockStyle.Fill;diag.Controls.Add(log);
-        play.Text="JOGAR OFFLINE";play.Font=new Font("Segoe UI",14,FontStyle.Bold);play.BackColor=accent;play.ForeColor=Color.White;play.FlatStyle=FlatStyle.Flat;play.SetBounds(22,570,876,47);play.Anchor=AnchorStyles.Bottom|AnchorStyles.Left|AnchorStyles.Right;Controls.Add(play);play.Click+=async(s,e)=>await Start();
-        version.SelectedIndexChanged+=(s,e)=>LoadProfile();version.SelectedIndex=0;FormClosing+=(s,e)=>{if(busy){e.Cancel=true;MessageBox.Show("Encerre o jogo ou a preparacao primeiro.");}else SaveProfile();};
+        var layout=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=3,Padding=new Padding(20),BackColor=bg};
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute,103));layout.RowStyles.Add(new RowStyle(SizeType.Percent,100));layout.RowStyles.Add(new RowStyle(SizeType.Absolute,70));Controls.Add(layout);
+        var header=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=2,RowCount=2,Margin=new Padding(0,0,0,12)};
+        header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,63));header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,37));header.RowStyles.Add(new RowStyle(SizeType.Percent,63));header.RowStyles.Add(new RowStyle(SizeType.Percent,37));
+        header.Controls.Add(new Label{Text="RUSTCRAFT",Font=new Font("Segoe UI",28,FontStyle.Bold),ForeColor=Color.FromArgb(110,220,163),Dock=DockStyle.Fill,TextAlign=ContentAlignment.MiddleLeft},0,0);
+        header.Controls.Add(new Label{Text="MOTOR NATIVO  /  SINGLE-PLAYER",ForeColor=Color.Silver,Dock=DockStyle.Fill,TextAlign=ContentAlignment.MiddleLeft},0,1);
+        version.DropDownStyle=ComboBoxStyle.DropDownList;version.Items.AddRange(new object[]{"26.3  |  Atual","1.8.1  |  Clássico (porte pendente)"});version.Dock=DockStyle.Fill;version.BackColor=panel;version.ForeColor=Color.White;version.FlatStyle=FlatStyle.Flat;header.Controls.Add(version,1,0);
+        status.Dock=DockStyle.Fill;status.TextAlign=ContentAlignment.MiddleLeft;header.Controls.Add(status,1,1);layout.Controls.Add(header,0,0);
+        tabs.Dock=DockStyle.Fill;tabs.Margin=new Padding(0);tabs.DrawMode=TabDrawMode.OwnerDrawFixed;tabs.SizeMode=TabSizeMode.Fixed;tabs.ItemSize=new Size(136,36);tabs.DrawItem+=(s,e)=>{var rect=tabs.GetTabRect(e.Index);bool active=tabs.SelectedIndex==e.Index;using(var brush=new SolidBrush(active?panel:bg))e.Graphics.FillRectangle(brush,rect);using(var brush=new SolidBrush(active?accent:Color.Silver))e.Graphics.DrawString(tabs.TabPages[e.Index].Text,Font,brush,new RectangleF(rect.X+10,rect.Y+8,rect.Width-12,rect.Height-8));if(active)using(var pen=new Pen(accent,3))e.Graphics.DrawLine(pen,rect.Left,rect.Bottom-2,rect.Right,rect.Bottom-2);};
+        layout.Controls.Add(tabs,0,1);
+        var home=Page("Início");
+        var hero=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=5,Padding=new Padding(26),BackColor=panel};
+        hero.RowStyles.Add(new RowStyle(SizeType.Absolute,34));hero.RowStyles.Add(new RowStyle(SizeType.Absolute,68));hero.RowStyles.Add(new RowStyle(SizeType.Absolute,65));hero.RowStyles.Add(new RowStyle(SizeType.Absolute,45));hero.RowStyles.Add(new RowStyle(SizeType.Percent,100));home.Controls.Add(hero);
+        hero.Controls.Add(new Label{Text="BIBLIOTECA  /  MINECRAFT",ForeColor=Color.FromArgb(130,200,170),Dock=DockStyle.Fill},0,0);
+        heroTitle.Font=new Font("Segoe UI",30,FontStyle.Bold);heroTitle.Dock=DockStyle.Fill;hero.Controls.Add(heroTitle,0,1);
+        heroInfo.ForeColor=Color.Gainsboro;heroInfo.Dock=DockStyle.Fill;hero.Controls.Add(heroInfo,0,2);
+        serverState.ForeColor=Color.Silver;serverState.Dock=DockStyle.Fill;hero.Controls.Add(serverState,0,3);
+        var quick=new FlowLayoutPanel{Dock=DockStyle.Fill,FlowDirection=FlowDirection.LeftToRight,WrapContents=true};hero.Controls.Add(quick,0,4);
+        ActionButton(quick,"Gerenciar mods",165,()=>tabs.SelectedIndex=1);ActionButton(quick,"Configurar instalação",190,()=>tabs.SelectedIndex=3);ActionButton(quick,"Abrir mundos",145,()=>OpenDir(Path.Combine(Home,"saves")));
+        var mp=Page("Mods locais");var modLayout=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=3,Padding=new Padding(14)};modLayout.RowStyles.Add(new RowStyle(SizeType.Absolute,48));modLayout.RowStyles.Add(new RowStyle(SizeType.Percent,100));modLayout.RowStyles.Add(new RowStyle(SizeType.Absolute,90));mp.Controls.Add(modLayout);
+        modLayout.Controls.Add(new Label{Text="Instale arquivos .hmod de qualquer autor confiável. Não é necessário catálogo.",Dock=DockStyle.Fill,ForeColor=Color.Silver},0,0);
+        mods.View=View.Details;mods.FullRowSelect=true;mods.MultiSelect=false;mods.HideSelection=false;mods.Dock=DockStyle.Fill;mods.BackColor=bg;mods.ForeColor=Color.Gainsboro;mods.BorderStyle=BorderStyle.None;mods.Columns.Add("Mod",240);mods.Columns.Add("Versão",100);mods.Columns.Add("Tipo",155);mods.Columns.Add("Estado",200);modLayout.Controls.Add(mods,0,1);
+        mods.Resize+=(s,e)=>{int w=Math.Max(400,mods.ClientSize.Width-22);mods.Columns[0].Width=w*38/100;mods.Columns[1].Width=w*15/100;mods.Columns[2].Width=w*21/100;mods.Columns[3].Width=w*26/100;};
+        var modActions=new FlowLayoutPanel{Dock=DockStyle.Fill,WrapContents=true,Padding=new Padding(0,9,0,0)};modLayout.Controls.Add(modActions,0,2);
+        ActionButton(modActions,"Importar .hmod",145,()=>InstallMod());ActionButton(modActions,"Ativar / desativar",150,()=>ToggleMod());ActionButton(modActions,"Remover",105,()=>RemoveMod());ActionButton(modActions,"Abrir pasta",115,()=>OpenDir(ModDir));ActionButton(modActions,"Atualizar",100,()=>RefreshMods());
+        var files=Page("Mundos e packs");var packs=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=2,Padding=new Padding(20)};packs.RowStyles.Add(new RowStyle(SizeType.Absolute,64));packs.RowStyles.Add(new RowStyle(SizeType.Percent,100));files.Controls.Add(packs);packs.Controls.Add(new Label{Text="Seus mundos, texturas e shaders ficam separados por versão. Faça backups antes de remover mods.",Dock=DockStyle.Fill,ForeColor=Color.Gainsboro},0,0);
+        var packActions=new FlowLayoutPanel{Dock=DockStyle.Fill,WrapContents=true};packs.Controls.Add(packActions,0,1);
+        ActionButton(packActions,"Mundos salvos",160,()=>OpenDir(Path.Combine(Home,"saves")));ActionButton(packActions,"Texturas",130,()=>OpenDir(Path.Combine(Home,"resourcepacks")));ActionButton(packActions,"Shaders",130,()=>OpenDir(Path.Combine(Home,"shaderpacks")));ActionButton(packActions,"Pasta do jogo",150,()=>OpenDir(Home));ActionButton(packActions,"Backup dos mundos",190,()=>Backup());ActionButton(packActions,"Importar textura",170,()=>Pack("resourcepacks","ZIP|*.zip"));ActionButton(packActions,"Importar shader",170,()=>Pack("shaderpacks","Shader|*.hshader;*.zip"));
+        var settings=Page("Instalação");settingsGrid=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=2,RowCount=9,Padding=new Padding(18),AutoScroll=true};settingsGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));settingsGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,130));for(int i=0;i<8;i++)settingsGrid.RowStyles.Add(new RowStyle(SizeType.Absolute,i%2==0?26:45));settingsGrid.RowStyles.Add(new RowStyle(SizeType.Percent,100));settings.Controls.Add(settingsGrid);
+        Field("Motor nativo",engine,0,false);Field("Minecraft original",minecraft,2,false);Field("Server.jar (detectado automaticamente)",server,4,true);Field("Java / JDK (somente preparação)",java,6,false);
+        var find=new FlowLayoutPanel{Dock=DockStyle.Fill};settingsGrid.Controls.Add(find,0,8);settingsGrid.SetColumnSpan(find,2);ActionButton(find,"Detectar server.jar",185,()=>DetectServer());ActionButton(find,"Salvar configurações",185,()=>{SaveProfile();MessageBox.Show("Configurações salvas.");});
+        var diag=Page("Diagnóstico");log.Multiline=true;log.ReadOnly=true;log.ScrollBars=ScrollBars.Both;log.WordWrap=false;log.BackColor=bg;log.ForeColor=Color.Gainsboro;log.Font=new Font("Consolas",9);log.BorderStyle=BorderStyle.None;log.Dock=DockStyle.Fill;diag.Controls.Add(log);
+        var foot=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=2,RowCount=1,Padding=new Padding(0,12,0,0)};foot.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,62));foot.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,38));layout.Controls.Add(foot,0,2);
+        foot.Controls.Add(new Label{Text="RustCraft  •  Sem login Microsoft  •  Motor Horizon",ForeColor=Color.Silver,Dock=DockStyle.Fill,TextAlign=ContentAlignment.MiddleLeft},0,0);
+        play.Text="JOGAR OFFLINE";play.Font=new Font("Segoe UI",14,FontStyle.Bold);play.BackColor=accent;play.ForeColor=Color.White;play.FlatStyle=FlatStyle.Flat;play.FlatAppearance.BorderSize=0;play.Dock=DockStyle.Fill;play.Cursor=Cursors.Hand;foot.Controls.Add(play,1,0);play.Click+=async(s,e)=>await Start();
+        version.SelectedIndexChanged+=(s,e)=>{if(previousVersion>=0)SaveProfileFor(previousVersion==1?"1.8.1":"26.3");previousVersion=version.SelectedIndex;LoadProfile();};version.SelectedIndex=0;FormClosing+=(s,e)=>{if(busy){e.Cancel=true;MessageBox.Show("Encerre o jogo ou a preparação primeiro.");}else SaveProfile();};
     }
     TabPage Page(string name){var p=new TabPage(name);p.BackColor=panel;p.ForeColor=Color.White;tabs.TabPages.Add(p);return p;}
-    void Btn(Control p,string text,int x,int y,int w,Action a){var b=new Button{Text=text,Bounds=new Rectangle(x,y,w,36),FlatStyle=FlatStyle.Flat,BackColor=Color.FromArgb(51,68,82),ForeColor=Color.White};b.Click+=(s,e)=>{if(!busy)try{a();}catch(Exception ex){MessageBox.Show(ex.Message);}};p.Controls.Add(b);}
-    void Field(Control p,string label,TextBox t,int y,bool file){p.Controls.Add(new Label{Text=label,Bounds=new Rectangle(15,y,780,26)});t.SetBounds(15,y+28,700,31);t.Anchor=AnchorStyles.Top|AnchorStyles.Left|AnchorStyles.Right;p.Controls.Add(t);Btn(p,"Selecionar",725,y+25,113,()=>{if(file){using(var d=new OpenFileDialog{Filter="Java|*.jar"})if(d.ShowDialog()==DialogResult.OK)t.Text=d.FileName;}else{using(var d=new FolderBrowserDialog())if(d.ShowDialog()==DialogResult.OK)t.Text=d.SelectedPath;}SaveProfile();});}
+    Button MakeButton(string text,int width,Action a){var b=new Button{Text=text,Width=width,Height=38,Margin=new Padding(0,0,8,8),FlatStyle=FlatStyle.Flat,BackColor=Color.FromArgb(40,56,66),ForeColor=Color.White,Cursor=Cursors.Hand};b.FlatAppearance.BorderSize=0;b.Click+=(s,e)=>{if(!busy)try{a();}catch(Exception ex){MessageBox.Show(ex.Message);}};return b;}
+    void ActionButton(FlowLayoutPanel p,string text,int width,Action a){p.Controls.Add(MakeButton(text,width,a));}
+    void Field(string label,TextBox t,int row,bool file){
+        var l=new Label{Text=label,Dock=DockStyle.Fill,ForeColor=Color.Gainsboro};settingsGrid.Controls.Add(l,0,row);settingsGrid.SetColumnSpan(l,2);
+        t.Dock=DockStyle.Fill;t.BackColor=bg;t.ForeColor=Color.White;t.BorderStyle=BorderStyle.FixedSingle;t.Margin=new Padding(0,4,12,8);settingsGrid.Controls.Add(t,0,row+1);
+        var b=MakeButton("Selecionar",115,()=>{if(file){using(var d=new OpenFileDialog{Filter="Java|*.jar"})if(d.ShowDialog()==DialogResult.OK){t.Text=d.FileName;DetectServer();}}else{using(var d=new FolderBrowserDialog())if(d.ShowDialog()==DialogResult.OK)t.Text=d.SelectedPath;}SaveProfile();});b.Dock=DockStyle.Fill;b.Margin=new Padding(0,0,0,8);settingsGrid.Controls.Add(b,1,row+1);
+    }
+    public int TestLayout(){
+        Show();foreach(var sz in new[]{new Size(800,620),new Size(1050,700),new Size(1600,900)}){ClientSize=sz;tabs.SelectedIndex=3;Application.DoEvents();settingsGrid.PerformLayout();foreach(int row in new[]{1,3,5,7}){var a=settingsGrid.GetControlFromPosition(0,row);var b=settingsGrid.GetControlFromPosition(1,row);if(a==null||b==null||a.Bounds.IntersectsWith(b.Bounds)||b.Right>settingsGrid.ClientSize.Width)return 11;}}Close();return 0;
+    }
+    void DetectServer(){
+        if(Version!="26.3"){serverState.Text="O perfil clássico exige recursos próprios.";return;}
+        string f=RustCraft.FindServer(server.Text.Trim(),minecraft.Text.Trim());
+        if(f!=""){server.Text=f;serverState.Text="Recursos locais: server.jar 26.3 validado e armazenado.";serverState.ForeColor=Color.LightGreen;SaveProfile();}
+        else{serverState.Text="server.jar: só será solicitado se for necessário preparar o jogo.";serverState.ForeColor=Color.Silver;}
+    }
     void LoadProfile(){
         string oldbin=Path.Combine(RustCraft.Base,"bin"), oldversions=Path.Combine(RustCraft.Old,"launcher","versions");
         engine.Text=Version=="26.3"?oldbin:"";
@@ -137,9 +189,14 @@ class MainWindow:Form{
         }
         minecraft.Text=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),".minecraft");server.Text="";java.Text=Path.Combine(RustCraft.Base,"jdk");
         if(File.Exists(Profile)){var a=File.ReadAllLines(Profile);if(a.Length>=4){engine.Text=a[0];minecraft.Text=a[1];server.Text=a[2];java.Text=a[3];}}
-        status.Text=Version=="26.3"?"26.3: motor disponivel":"1.8.1: portar ou importar motor compativel";status.ForeColor=Version=="26.3"?Color.LightGreen:Color.Khaki;RefreshMods();
+        bool installed=File.Exists(Path.Combine(engine.Text,"horizon-client.exe"));
+        status.Text=installed?"Motor localizado":Version=="26.3"?"Selecione o motor":"Porte ainda indisponível";status.ForeColor=installed?Color.LightGreen:Color.Khaki;
+        heroTitle.Text=Version=="26.3"?"Minecraft 26.3":"Minecraft 1.8.1";
+        heroInfo.Text=Version=="26.3"?"Motor Rust nativo. Jogue localmente e gerencie seus mods, mundos e pacotes.":"Perfil clássico separado. O motor desta versão ainda precisa ser portado.";
+        DetectServer();RefreshMods();
     }
-    void SaveProfile(){Directory.CreateDirectory(Path.GetDirectoryName(Profile));File.WriteAllLines(Profile,new[]{engine.Text,minecraft.Text,server.Text,java.Text});}
+    void SaveProfile(){SaveProfileFor(Version);}
+    void SaveProfileFor(string v){string p=Path.Combine(RustCraft.Data,"profiles",v+".txt");Directory.CreateDirectory(Path.GetDirectoryName(p));File.WriteAllLines(p,new[]{engine.Text,minecraft.Text,server.Text,java.Text});}
     void Write(string line){lock(this){File.AppendAllText(logfile,line+Environment.NewLine);}if(IsHandleCreated)BeginInvoke((Action)(()=>{if(!IsDisposed){if(log.TextLength>200000)log.Clear();log.AppendText(line+Environment.NewLine);}}));}
     void RefreshMods(){entries.Clear();mods.Items.Clear();Directory.CreateDirectory(ModDir);foreach(string f in Directory.GetFiles(ModDir,"*.hmod"))try{var m=Mod.Read(f);entries.Add(m);mods.Items.Add(new ListViewItem(new[]{m.Name==""?m.Id:m.Name,m.Version,m.Kind,Mod.Enabled(Cfg,m.Id)?"Ativado":"Desativado"}));}catch(Exception ex){mods.Items.Add(new ListViewItem(new[]{Path.GetFileName(f),"","Invalido",ex.Message}));entries.Add(null);}}
     Mod Selected(){if(mods.SelectedIndices.Count==0)return null;return entries[mods.SelectedIndices[0]];}
@@ -156,7 +213,7 @@ class MainWindow:Form{
         busy=true;play.Enabled=false;version.Enabled=false;tabs.Enabled=false;play.Text="EXECUTANDO...";
         try{await Task.Run(()=>Launch(v,h,e,mc,sj,j));Write("Jogo encerrado normalmente.");}
         catch(Exception ex){Write("ERRO: "+ex.Message);MessageBox.Show(ex.Message);}
-        finally{busy=false;play.Enabled=true;version.Enabled=true;tabs.Enabled=true;play.Text="JOGAR OFFLINE";tabs.SelectedIndex=3;}
+        finally{busy=false;play.Enabled=true;version.Enabled=true;tabs.Enabled=true;play.Text="JOGAR OFFLINE";tabs.SelectedIndex=4;}
     }
     void Launch(string v,string home,string bin,string mc,string sj,string java){
         Directory.CreateDirectory(home);string exe=Path.Combine(bin,"horizon-client.exe"), prep=Path.Combine(bin,"horizon-prepare.exe");
@@ -174,7 +231,7 @@ class MainWindow:Form{
         }
         if(!File.Exists(prep))throw new Exception("horizon-prepare.exe ausente.");
         bool ready=false;try{Runner.Exec(prep,root,home,java,Write,"--root",root,"--output",resources,"--check");ready=true;}catch{Write("Preparacao inicial ou reparo necessario.");}
-        if(!ready){var a=new List<string>{"--root",root,"--output",resources,"--prepare","--minecraft-dir",mc};if(File.Exists(sj)){a.Add("--server-jar");a.Add(sj);}if(Directory.Exists(java)){a.Add("--java-home");a.Add(java);}Runner.Exec(prep,root,home,java,Write,a.ToArray());Runner.Exec(prep,root,home,java,Write,"sounds","--root",root,"--output",resources,"--minecraft-dir",mc);Runner.Exec(prep,root,home,java,Write,"--root",root,"--output",resources,"--check");}
+        if(!ready){if(v=="26.3"){string found=RustCraft.FindServer(sj,mc);if(found!=""){sj=found;Write("server.jar 26.3 localizado e verificado automaticamente.");}}var a=new List<string>{"--root",root,"--output",resources,"--prepare","--minecraft-dir",mc};if(File.Exists(sj)){a.Add("--server-jar");a.Add(sj);}if(Directory.Exists(java)){a.Add("--java-home");a.Add(java);}Runner.Exec(prep,root,home,java,Write,a.ToArray());Runner.Exec(prep,root,home,java,Write,"sounds","--root",root,"--output",resources,"--minecraft-dir",mc);Runner.Exec(prep,root,home,java,Write,"--root",root,"--output",resources,"--check");}
         Write("Iniciando motor diretamente, sem horizon-launcher.exe e sem sessao Microsoft.");
         Runner.Exec(exe,home,home,java,Write,"--developer-single-player","--resources",resources,"--game-dir",home,"--home",home);
     }
