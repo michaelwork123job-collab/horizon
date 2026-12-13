@@ -52,8 +52,23 @@ jobs:
           $status = git -C original status --porcelain --untracked-files=no
           if ($LASTEXITCODE -ne 0 -or $status) { throw 'Source is not clean' }
           if ((git -C original rev-parse HEAD) -ne '28dd8299b5bfb6fee5340fd33fc538d38bca3919') { throw 'Wrong source' }
-          python -c "import pathlib,zipfile; root=pathlib.Path('original'); z=zipfile.ZipFile('package/source.zip','w',zipfile.ZIP_DEFLATED,compresslevel=3); [z.write(p,p.relative_to(root).as_posix()) for p in root.rglob('*') if p.is_file()]; z.close(); z=zipfile.ZipFile('package/source.zip'); assert '.git/HEAD' in z.namelist() and 'research-lock.json' in z.namelist()"
+          python -c "import pathlib,zipfile; root=pathlib.Path('original'); z=zipfile.ZipFile('package/source.zip','w',zipfile.ZIP_DEFLATED,compresslevel=3); [z.write(p,p.relative_to(root).as_posix()) for p in root.rglob('*') if p.is_file() or p.is_dir()]; z.close(); z=zipfile.ZipFile('package/source.zip'); assert '.git/HEAD' in z.namelist() and 'research-lock.json' in z.namelist()"
           if ($LASTEXITCODE -ne 0) { throw 'Source archive failed' }
+      - name: Verify extracted source repository
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          python -c "import zipfile; zipfile.ZipFile('package/source.zip').extractall('source-roundtrip')"
+          if ($LASTEXITCODE -ne 0) { throw 'Source extraction failed' }
+          $env:GIT_CONFIG_NOSYSTEM = '1'
+          $env:GIT_CONFIG_GLOBAL = 'NUL'
+          $revision = git -C source-roundtrip rev-parse --verify HEAD
+          if ($LASTEXITCODE -ne 0 -or $revision -ne '28dd8299b5bfb6fee5340fd33fc538d38bca3919') { throw 'Extracted source revision invalid' }
+          $status = git -C source-roundtrip status --porcelain --untracked-files=no
+          if ($LASTEXITCODE -ne 0 -or $status) { throw 'Extracted source is dirty' }
+          git -C source-roundtrip -c core.autocrlf=false -c core.eol=lf archive --format=tar -o "$env:RUNNER_TEMP/source-roundtrip.tar" HEAD
+          if ($LASTEXITCODE -ne 0) { throw 'Extracted source archive failed' }
+          Remove-Item -LiteralPath source-roundtrip -Recurse -Force
       - name: Include portable prerequisites
         shell: pwsh
         run: |
