@@ -45,6 +45,14 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
+          git -C original config --local core.autocrlf false
+          if ($LASTEXITCODE -ne 0) { throw 'Git config failed' }
+          git -C original config --local core.eol lf
+          if ($LASTEXITCODE -ne 0) { throw 'Git config failed' }
+          git -C original config --local core.filemode false
+          if ($LASTEXITCODE -ne 0) { throw 'Git config failed' }
+          git -C original reset --hard 28dd8299b5bfb6fee5340fd33fc538d38bca3919
+          if ($LASTEXITCODE -ne 0) { throw 'Clean checkout failed' }
           git -C original remote remove origin
           if ($LASTEXITCODE -ne 0) { throw 'Remove remote failed' }
           $config = git -C original config --local --list
