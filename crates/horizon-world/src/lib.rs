@@ -43,6 +43,7 @@ pub mod damage_reduction;
 pub mod damage_source;
 pub mod datafix;
 pub mod legacy_181;
+pub mod legacy_181_nbt;
 pub mod dimension_type;
 pub mod dynamic_support;
 pub mod edge_backoff;
