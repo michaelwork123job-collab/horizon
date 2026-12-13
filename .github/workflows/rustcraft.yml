@@ -43,6 +43,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Launcher compilation failed' }
           $p = Start-Process -FilePath (Resolve-Path package/RustCraft.exe) -ArgumentList '--self-test' -Wait -PassThru
           if ($p.ExitCode -ne 0) { throw "Launcher self-test failed: $($p.ExitCode)" }
+          $p = Start-Process -FilePath (Resolve-Path package/RustCraft.exe) -ArgumentList '--layout-test' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Responsive layout test failed: $($p.ExitCode)" }
           $client = (Resolve-Path package/bin/horizon-client.exe).Path
           $p = Start-Process -FilePath (Resolve-Path package/RustCraft.exe) -ArgumentList "--check-engine `"$client`"" -Wait -PassThru
           if ($p.ExitCode -ne 0) { throw "Engine API test failed: $($p.ExitCode)" }
