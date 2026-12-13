@@ -1,0 +1,66 @@
+name: RustCraft Classic Preview Windows x64
+on:
+  workflow_dispatch:
+  push:
+    branches: [rustcraft-legacy-1.8.1]
+    paths:
+      - '.github/workflows/rustcraft-classic-preview.yml'
+      - 'crates/horizon-client/src/game/runtime/launch_options.rs'
+      - 'crates/horizon-client/src/game/world/world_loading.rs'
+      - 'crates/horizon-client-render/src/legacy_181*.rs'
+      - 'crates/horizon-client-render/src/testgen.rs'
+      - 'crates/horizon-world/src/legacy_181*.rs'
+concurrency:
+  group: rustcraft-classic-preview
+  cancel-in-progress: true
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: always
+  HORIZON_TELEMETRY_URL: "off"
+jobs:
+  preview:
+    runs-on: windows-latest
+    timeout-minutes: 120
+    env:
+      RUSTFLAGS: "-C target-feature=+crt-static"
+      CARGO_PROFILE_RELEASE_LTO: "false"
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+      CARGO_BUILD_JOBS: "2"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - id: rust
+        shell: bash
+        run: echo "version=$(cat tools/ci/rust-version)" >> "$GITHUB_OUTPUT"
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec
+        with:
+          toolchain: ${{ steps.rust.outputs.version }}
+      - name: Build preview engine and test
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo test --release --locked -p horizon-world --lib legacy_181
+          cargo test --release --locked -p horizon-client-render --lib legacy_181
+          cargo test --release --locked -p horizon-client-render --lib classic_preview_uses_legacy_layers
+          cargo build --release --locked -p horizon-game --bin horizon-client
+          mkdir -p dist
+          cp target/release/horizon-client.exe dist/
+          python tools/check_pe_arch.py x64 dist/horizon-client.exe
+          python tools/ci/fetch_dxc.py dist
+          cp LICENSE dist/
+          cp -r LICENSES dist/
+          cp tools/rustcraft/CLASSIC-PREVIEW.md dist/
+          cp tools/rustcraft/JOGAR-CLASSIC-PREVIEW.cmd dist/
+          printf '%s\n' "$GITHUB_SHA" > dist/SOURCE-COMMIT.txt
+          ./dist/horizon-client.exe --launch-api > dist/launch-api.json
+          python -c "import json; a=json.load(open('dist/launch-api.json',encoding='utf-8')); assert a['minecraft']=='26.3'; assert any(x['name']=='--developer-single-player' for x in a['options'])"
+          ./dist/horizon-client.exe --help > dist/help.txt
+          grep -q -- '--legacy-flat-preview' dist/help.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: RustCraft-Classic-Preview-Experimental-Windows-x64
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14
