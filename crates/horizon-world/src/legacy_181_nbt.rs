@@ -125,3 +125,47 @@ mod column_tests{
         list.push(list[0].clone());assert!(LegacyColumn::read(&root).is_err());
     }
 }
+
+
+/// Read an existing classic .mca region through Horizon's bounded decompressor.
+/// Read-only: the original world is never upgraded, rewritten or populated.
+pub fn read_region_column(
+    region:&mut crate::region::RegionFile,
+    pos:horizon_core::position::ChunkPos,
+)->Result<Option<LegacyColumn>,String>{
+    use crate::compression::Compression;
+    use horizon_core::nbt::Limits;
+    if region.is_external(pos).map_err(|e|e.to_string())? {
+        return Err("External .mcc chunks are not a 1.8.1 feature".into());
+    }
+    let Some(record)=region.read(pos).map_err(|e|e.to_string())? else{return Ok(None)};
+    if !matches!(record.compression,Compression::Gzip|Compression::Zlib){
+        return Err("Unsupported 1.8.1 region compression".into());
+    }
+    let named=record.nbt(Limits::saved()).map_err(|e|e.to_string())?;
+    let column=LegacyColumn::read(&named.tag)?;
+    if (column.x,column.z)!=(pos.x,pos.z){return Err("Chunk position does not match region slot".into());}
+    Ok(Some(column))
+}
+
+#[cfg(test)]
+mod region_tests{
+    use super::*;
+    use crate::{compression::Compression,region::{ChunkRecord,RegionFile,RegionWriter}};
+    use horizon_core::{nbt::{NamedTag,Limits},position::ChunkPos};
+    #[test]fn classic_region_roundtrip(){
+        let dir=tempfile::tempdir().unwrap();
+        let path=dir.path().join("r.-1.0.mca");
+        let pos=ChunkPos::new(-1,2);
+        let column=LegacyColumn::superflat(pos.x,pos.z).unwrap();
+        let named=NamedTag{name:JavaString::default(),tag:column.write().unwrap()};
+        let record=ChunkRecord::from_nbt(&named,Compression::Zlib,1,Limits::saved()).unwrap();
+        let mut writer=RegionWriter::create(&path).unwrap();
+        writer.write(pos,&record).unwrap();writer.finish().unwrap();
+        let before=std::fs::read(&path).unwrap();
+        let mut reader=RegionFile::open(&path).unwrap();
+        let got=read_region_column(&mut reader,pos).unwrap().unwrap();
+        assert_eq!(got.state(15,3,15).unwrap().id(),2);
+        assert_eq!(std::fs::read(&path).unwrap(),before);
+    }
+}
