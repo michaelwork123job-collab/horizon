@@ -154,8 +154,11 @@ mod region_tests{
     use crate::{compression::Compression,region::{ChunkRecord,RegionFile,RegionWriter}};
     use horizon_core::{nbt::{NamedTag,Limits},position::ChunkPos};
     #[test]fn classic_region_roundtrip(){
-        let dir=tempfile::tempdir().unwrap();
-        let path=dir.path().join("r.-1.0.mca");
+        struct Temp(std::path::PathBuf);
+        impl Drop for Temp {fn drop(&mut self){let _=std::fs::remove_dir_all(&self.0);}}
+        let dir=Temp(std::env::temp_dir().join(format!("rustcraft-legacy-region-{}-{}",std::process::id(),std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos())));
+        std::fs::create_dir(&dir.0).unwrap();
+        let path=dir.0.join("r.-1.0.mca");
         let pos=ChunkPos::new(-1,2);
         let column=LegacyColumn::superflat(pos.x,pos.z).unwrap();
         let named=NamedTag{name:JavaString::default(),tag:column.write().unwrap()};
