@@ -1,0 +1,12 @@
+{
+  "source_vertices": 100415,
+  "source_triangles": 120000,
+  "render_vertices": 4216,
+  "render_triangles": 8722,
+  "bones": 19,
+  "texture_size": [
+    2048,
+    2048
+  ],
+  "atlas_pages": 3
+}

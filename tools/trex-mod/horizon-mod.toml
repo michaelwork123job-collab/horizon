@@ -1,0 +1,7 @@
+id = "trex"
+name = "FerrugemCraft - Tyrannosaurus Rex"
+version = "0.1.0"
+description = "Tiranossauro territorial com modelo do HTML original e comportamento de predador."
+api = "0.2"
+side = "both"
+capabilities = ["registries"]

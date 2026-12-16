@@ -1,0 +1,9 @@
+{
+  "type": "neoforge:add_spawn_costs",
+  "biomes": "#trex:habitat",
+  "entity_types": "trex:tyrannosaurus",
+  "spawn_cost": {
+    "energy_budget": 0.16,
+    "charge": 1.0
+  }
+}

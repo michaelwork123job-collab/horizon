@@ -1,0 +1,10 @@
+[package]
+name = "ferrugem-trex"
+version = "0.1.0"
+edition = "2024"
+publish = false
+[package.metadata.horizon]
+sdk = "28dd8299b5bfb6fee5340fd33fc538d38bca3919"
+[dependencies]
+horizon-mod-api = { path = ".horizon/sdk/api/crates/horizon-mod-api" }
+[workspace]

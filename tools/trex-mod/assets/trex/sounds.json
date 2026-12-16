@@ -1,0 +1,74 @@
+{
+  "roar": {
+    "sounds": [
+      {
+        "name": "trex:roar",
+        "volume": 1.0,
+        "stream": false
+      }
+    ]
+  },
+  "growl": {
+    "sounds": [
+      {
+        "name": "trex:growl",
+        "volume": 1.0,
+        "stream": false
+      }
+    ]
+  },
+  "step": {
+    "sounds": [
+      {
+        "name": "trex:step",
+        "volume": 1.0,
+        "stream": false
+      }
+    ]
+  },
+  "bite": {
+    "sounds": [
+      {
+        "name": "trex:bite",
+        "volume": 1.0,
+        "stream": false
+      }
+    ]
+  },
+  "chew": {
+    "sounds": [
+      {
+        "name": "trex:chew",
+        "volume": 1.0,
+        "stream": false
+      }
+    ]
+  },
+  "sniff": {
+    "sounds": [
+      {
+        "name": "trex:sniff",
+        "volume": 1.0,
+        "stream": false
+      }
+    ]
+  },
+  "swish": {
+    "sounds": [
+      {
+        "name": "trex:swish",
+        "volume": 1.0,
+        "stream": false
+      }
+    ]
+  },
+  "snore": {
+    "sounds": [
+      {
+        "name": "trex:snore",
+        "volume": 1.0,
+        "stream": false
+      }
+    ]
+  }
+}

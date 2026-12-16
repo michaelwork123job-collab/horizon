@@ -1,0 +1,20 @@
+{
+  "template": "minecraft:wolf",
+  "width": 3.4,
+  "height": 4.6,
+  "shadow_radius": 2.1,
+  "shadow_strength": 0.9,
+  "attributes": {
+    "minecraft:max_health": 180.0,
+    "minecraft:movement_speed": 0.32,
+    "minecraft:attack_damage": 18.0,
+    "minecraft:follow_range": 40.0,
+    "minecraft:knockback_resistance": 0.8
+  },
+  "sounds": {
+    "ambient": "trex:growl",
+    "hurt": "trex:growl",
+    "death": "trex:roar",
+    "step": "trex:step"
+  }
+}
