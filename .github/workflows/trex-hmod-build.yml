@@ -1,0 +1,44 @@
+name: Build FerrugemCraft T-Rex HMOD
+on:
+  push:
+    branches: [trex-hmod-build]
+    paths: ['tools/trex-mod/**']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          sparse-checkout: tools/trex-mod
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 28dd8299b5bfb6fee5340fd33fc538d38bca3919
+          path: engine
+          persist-credentials: false
+      - name: Install engine's pinned Rust
+        run: rustup toolchain install 1.99.1 --profile minimal --component rust-src --target wasm32-unknown-unknown
+      - name: Compile the matching mod tool
+        working-directory: engine
+        run: cargo +1.99.1 build --locked --profile fast -p cargo-horizon-mod
+      - name: Compile real WASM mod and validate package
+        run: |
+          set -euo pipefail
+          mkdir -p engine/tools/trex-mod
+          cp -a tools/trex-mod/. engine/tools/trex-mod/
+          cd engine/tools/trex-mod
+          mkdir -p .horizon/sdk
+          ln -s "$(realpath ../..)" .horizon/sdk/api
+          "$GITHUB_WORKSPACE/engine/target/fast/cargo-horizon-mod" horizon-mod build --wasm
+          "$GITHUB_WORKSPACE/engine/target/fast/cargo-horizon-mod" horizon-mod check target/horizon-mod/trex.hmod
+          sha256sum target/horizon-mod/trex.hmod
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: FerrugemCraft-Trex-HMOD
+          path: engine/tools/trex-mod/target/horizon-mod/trex.hmod
+          if-no-files-found: error
+          retention-days: 14
