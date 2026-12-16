@@ -38,3 +38,7 @@ No fork `michaelwork123job-collab/horizon`, ramo `rustcraft`:
 - `docs/modding/src/how-to/client/networking.md`
 - `docs/modding/src/how-to/world/spawning.md`
 - `crates/horizon-mod-vocab/src/host/mobs.rs`, `entities.rs`, `draw.rs`
+
+
+## Compilação no GitHub Actions
+A branch `trex-hmod-build` contém o workflow independente `trex-hmod-build.yml`. Ele usa o checkout exato do motor, compila o WASM e valida `trex.hmod` antes de publicar o artefato de execução. Não altera o launcher nem a branch rustcraft.
