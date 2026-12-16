@@ -2,7 +2,7 @@ name: Build FerrugemCraft T-Rex HMOD
 on:
   push:
     branches: [trex-hmod-build]
-    paths: ['tools/trex-mod/**']
+    paths: ['tools/trex-mod/**', '.github/workflows/trex-hmod-build.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -22,9 +22,25 @@ jobs:
           persist-credentials: false
       - name: Install engine's pinned Rust
         run: rustup toolchain install 1.99.1 --profile minimal --component rust-src --target wasm32-unknown-unknown
+      - name: Restore exact-engine mod tool
+        id: sdk-tool
+        uses: actions/cache/restore@v4
+        with:
+          path: engine/target/fast/cargo-horizon-mod
+          key: trex-sdk-tool-linux-28dd8299-rust-1.99.1-dev-v2
       - name: Compile the matching mod tool
+        if: steps.sdk-tool.outputs.cache-hit != 'true'
         working-directory: engine
-        run: cargo +1.99.1 build --locked --profile fast -p cargo-horizon-mod
+        run: |
+          CARGO_PROFILE_DEV_DEBUG=0 cargo +1.99.1 build --locked -p cargo-horizon-mod
+          mkdir -p target/fast
+          cp target/debug/cargo-horizon-mod target/fast/cargo-horizon-mod
+      - name: Cache exact-engine mod tool for retries
+        if: steps.sdk-tool.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: engine/target/fast/cargo-horizon-mod
+          key: trex-sdk-tool-linux-28dd8299-rust-1.99.1-dev-v2
       - name: Compile real WASM mod and validate package
         run: |
           set -euo pipefail
@@ -32,8 +48,13 @@ jobs:
           cp -a tools/trex-mod/. engine/tools/trex-mod/
           cd engine/tools/trex-mod
           mkdir -p .horizon/sdk
-          ln -s "$(realpath ../..)" .horizon/sdk/api
+          cp Cargo.toml "$RUNNER_TEMP/trex-Cargo.toml"
+          sed -i 's|.horizon/sdk/api/crates/horizon-mod-api|../../crates/horizon-mod-api|' Cargo.toml
+          cp ../../Cargo.lock Cargo.lock
           "$GITHUB_WORKSPACE/engine/target/fast/cargo-horizon-mod" horizon-mod build --wasm
+          cp "$RUNNER_TEMP/trex-Cargo.toml" Cargo.toml
+          ln -s "$(realpath ../..)" .horizon/sdk/api
+          "$GITHUB_WORKSPACE/engine/target/fast/cargo-horizon-mod" horizon-mod build
           "$GITHUB_WORKSPACE/engine/target/fast/cargo-horizon-mod" horizon-mod check target/horizon-mod/trex.hmod
           sha256sum target/horizon-mod/trex.hmod
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
